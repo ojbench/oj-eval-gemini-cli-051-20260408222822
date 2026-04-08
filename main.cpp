@@ -179,6 +179,9 @@ public:
         if (match(MINUS)) {
             return std::make_unique<NegExpr>(parse_term());
         }
+        if (match(PLUS)) {
+            return parse_term();
+        }
         if (match(LPAREN)) {
             auto expr = parse_expression();
             consume(RPAREN);
@@ -230,6 +233,14 @@ std::vector<Instruction> parse_program(Parser& parser) {
             break;
         }
         
+        if (parser.peek().type == SEMICOLON) {
+            for (const auto& label : inst.labels) {
+                global_labels[label] = current_address;
+            }
+            parser.consume(SEMICOLON);
+            continue;
+        }
+        
         if (parser.peek().type == DOT) {
             inst.opcode = ".";
             parser.get();
@@ -253,7 +264,7 @@ std::vector<Instruction> parse_program(Parser& parser) {
             }
         }
         
-        while (parser.peek().type != SEMICOLON) {
+        while (parser.peek().type != SEMICOLON && parser.peek().type != END_OF_FILE) {
             Item item;
             while (parser.peek().type == ID && parser.peek(1).type == COLON) {
                 item.labels.push_back(parser.get().str);
@@ -268,7 +279,9 @@ std::vector<Instruction> parse_program(Parser& parser) {
             current_address++;
             inst.items.push_back(std::move(item));
         }
-        parser.consume(SEMICOLON);
+        if (parser.peek().type == SEMICOLON) {
+            parser.consume(SEMICOLON);
+        }
         
         if (inst.opcode != ".") {
             if (inst.items.size() == 0) {
