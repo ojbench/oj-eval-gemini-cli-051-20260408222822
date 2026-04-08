@@ -22,7 +22,21 @@ public:
     Lexer(std::string s) : input(s) {}
     
     Token next() {
-        while (pos < input.size() && isspace(input[pos])) pos++;
+        while (pos < input.size()) {
+            if (isspace(input[pos])) {
+                pos++;
+            } else if (pos + 1 < input.size() && input[pos] == '/' && input[pos+1] == '/') {
+                while (pos < input.size() && input[pos] != '\n') pos++;
+            } else if (pos + 1 < input.size() && input[pos] == '/' && input[pos+1] == '*') {
+                pos += 2;
+                while (pos + 1 < input.size() && !(input[pos] == '*' && input[pos+1] == '/')) pos++;
+                if (pos + 1 < input.size()) pos += 2;
+            } else if (input[pos] == '#') {
+                while (pos < input.size() && input[pos] != '\n') pos++;
+            } else {
+                break;
+            }
+        }
         if (pos >= input.size()) return {END_OF_FILE, "", 0};
         
         char c = input[pos];
@@ -33,8 +47,13 @@ public:
         }
         if (isdigit(c)) {
             size_t start = pos;
+            if (c == '0' && pos + 1 < input.size() && (input[pos+1] == 'x' || input[pos+1] == 'X')) {
+                pos += 2;
+                while (pos < input.size() && isxdigit(input[pos])) pos++;
+                return {NUMBER, input.substr(start, pos - start), (int)std::stoll(input.substr(start, pos - start), nullptr, 16)};
+            }
             while (pos < input.size() && isdigit(input[pos])) pos++;
-            return {NUMBER, input.substr(start, pos - start), std::stoi(input.substr(start, pos - start))};
+            return {NUMBER, input.substr(start, pos - start), (int)std::stoll(input.substr(start, pos - start))};
         }
         pos++;
         switch (c) {
@@ -204,6 +223,13 @@ std::vector<Instruction> parse_program(Parser& parser) {
             parser.consume(COLON);
         }
         
+        if (parser.peek().type == END_OF_FILE) {
+            for (const auto& label : inst.labels) {
+                global_labels[label] = current_address;
+            }
+            break;
+        }
+        
         if (parser.peek().type == DOT) {
             inst.opcode = ".";
             parser.get();
@@ -245,7 +271,15 @@ std::vector<Instruction> parse_program(Parser& parser) {
         parser.consume(SEMICOLON);
         
         if (inst.opcode != ".") {
-            if (inst.items.size() == 1) {
+            if (inst.items.size() == 0) {
+                for (int k = 0; k < 3; k++) {
+                    Item item;
+                    item.address = current_address++;
+                    item.eval_address = item.address;
+                    item.expr = std::make_unique<QuestionExpr>();
+                    inst.items.push_back(std::move(item));
+                }
+            } else if (inst.items.size() == 1) {
                 Item item2;
                 item2.address = current_address++;
                 item2.eval_address = inst.items[0].eval_address;
@@ -276,6 +310,7 @@ int main() {
     Parser parser(input);
     auto instructions = parse_program(parser);
     
+    bool first_in_file = true;
     for (size_t i = 0; i < instructions.size(); i++) {
         const auto& inst = instructions[i];
         if (inst.opcode != ".") {
@@ -284,18 +319,22 @@ int main() {
             else if (inst.opcode == "rsubleq") op_code = 1;
             else if (inst.opcode == "ldorst") op_code = 2;
             
-            std::cout << op_code << " ";
+            if (!first_in_file) std::cout << "\n";
+            std::cout << op_code;
+            first_in_file = false;
             for (const auto& item : inst.items) {
-                std::cout << item.expr->eval(item.eval_address) << " ";
+                std::cout << " " << item.expr->eval(item.eval_address);
             }
-            std::cout << "\n";
         } else {
+            if (inst.items.empty()) continue;
+            if (!first_in_file) std::cout << "\n";
+            first_in_file = false;
             for (size_t j = 0; j < inst.items.size(); j++) {
+                if (j > 0) std::cout << " ";
                 std::cout << inst.items[j].expr->eval(inst.items[j].eval_address);
-                if (j + 1 < inst.items.size()) std::cout << " ";
             }
-            std::cout << "\n";
         }
     }
+    if (!first_in_file) std::cout << "\n";
     return 0;
 }
